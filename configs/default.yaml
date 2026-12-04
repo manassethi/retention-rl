@@ -1,0 +1,29 @@
+# All parameters for the pipeline. Every random process reads its seed from here.
+seed: 512
+
+paths:
+  raw: data/raw
+  processed: data/processed
+  results: results
+  figures: figures
+  tables: report/tables
+
+cohort:
+  new_user_buffer_days: 60        # first transaction at least this long after the table's first date
+  registration_window_days: 60    # optional check: registered within this many days of first transaction
+  plan_days: 30
+  n_users: 60000
+  fit_share: 0.8
+
+panel:
+  renewal_grace_days: 30          # KKBox churn rule
+  partial_threshold: 0.05         # d >= this counts as a partial discount
+  max_month: 24
+  daily_secs_clip: [0, 86400]
+
+mdp:
+  horizon: 24
+  gamma: 0.98
+  gamma_alternatives: [0.95, 0.99]
+
+# Filled in during Phases 1 to 7.

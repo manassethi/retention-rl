@@ -1,0 +1,149 @@
+{
+  "members_v3.csv": {
+    "size_gb": 0.428,
+    "columns": {
+      "msno": "VARCHAR",
+      "city": "BIGINT",
+      "bd": "BIGINT",
+      "gender": "VARCHAR",
+      "registered_via": "BIGINT",
+      "registration_init_time": "BIGINT"
+    },
+    "rows": 6769473,
+    "distinct_msno": 6769473,
+    "min_registration_init_time": 20040326,
+    "max_registration_init_time": 20170429,
+    "nulls_registration_init_time": 0,
+    "bd_outside_10_80": 4550558
+  },
+  "train.csv": {
+    "size_gb": 0.047,
+    "columns": {
+      "msno": "VARCHAR",
+      "is_churn": "BIGINT"
+    },
+    "rows": 992931,
+    "distinct_msno": 992931,
+    "churn_share": 0.06392287077349786
+  },
+  "train_v2.csv": {
+    "size_gb": 0.046,
+    "columns": {
+      "msno": "VARCHAR",
+      "is_churn": "BIGINT"
+    },
+    "rows": 970960,
+    "distinct_msno": 970960,
+    "churn_share": 0.08994191315811156
+  },
+  "transactions.csv": {
+    "size_gb": 1.729,
+    "columns": {
+      "msno": "VARCHAR",
+      "payment_method_id": "BIGINT",
+      "payment_plan_days": "BIGINT",
+      "plan_list_price": "BIGINT",
+      "actual_amount_paid": "BIGINT",
+      "is_auto_renew": "BIGINT",
+      "transaction_date": "BIGINT",
+      "membership_expire_date": "BIGINT",
+      "is_cancel": "BIGINT"
+    },
+    "rows": 21547746,
+    "distinct_msno": 2363626,
+    "min_transaction_date": 20150101,
+    "max_transaction_date": 20170228,
+    "nulls_transaction_date": 0,
+    "min_membership_expire_date": 19700101,
+    "max_membership_expire_date": 20170331,
+    "nulls_membership_expire_date": 0,
+    "list_price_le_0": 1498544,
+    "paid_gt_list": 857422,
+    "paid_eq_0": 1196876,
+    "plan_days_30_share": 0.8797342422729505,
+    "is_cancel_share": 0.03976522648819046,
+    "is_auto_renew_share": 0.8519661406812573,
+    "expire_before_txn": 153660
+  },
+  "transactions_v2.csv": {
+    "size_gb": 0.115,
+    "columns": {
+      "msno": "VARCHAR",
+      "payment_method_id": "BIGINT",
+      "payment_plan_days": "BIGINT",
+      "plan_list_price": "BIGINT",
+      "actual_amount_paid": "BIGINT",
+      "is_auto_renew": "BIGINT",
+      "transaction_date": "BIGINT",
+      "membership_expire_date": "BIGINT",
+      "is_cancel": "BIGINT"
+    },
+    "rows": 1431009,
+    "distinct_msno": 1197050,
+    "min_transaction_date": 20150101,
+    "max_transaction_date": 20170331,
+    "nulls_transaction_date": 0,
+    "min_membership_expire_date": 20160419,
+    "max_membership_expire_date": 20361015,
+    "nulls_membership_expire_date": 0,
+    "list_price_le_0": 18413,
+    "paid_gt_list": 2264,
+    "paid_eq_0": 21448,
+    "plan_days_30_share": 0.851146289086931,
+    "is_cancel_share": 0.02455120827332323,
+    "is_auto_renew_share": 0.7853025382789347,
+    "expire_before_txn": 5106
+  },
+  "user_logs.csv": {
+    "size_gb": 30.514,
+    "columns": {
+      "msno": "VARCHAR",
+      "date": "BIGINT",
+      "num_25": "BIGINT",
+      "num_50": "BIGINT",
+      "num_75": "BIGINT",
+      "num_985": "BIGINT",
+      "num_100": "BIGINT",
+      "num_unq": "BIGINT",
+      "total_secs": "DOUBLE"
+    },
+    "rows": 392106543,
+    "distinct_msno": 5316495,
+    "min_date": 20150101,
+    "max_date": 20170228,
+    "nulls_date": 0,
+    "total_secs_lt_0": 61493,
+    "total_secs_gt_86400": 142993,
+    "total_secs_quantiles": [
+      76.99,
+      4628.076,
+      44652.68857999999
+    ]
+  },
+  "user_logs_v2.csv": {
+    "size_gb": 1.431,
+    "columns": {
+      "msno": "VARCHAR",
+      "date": "BIGINT",
+      "num_25": "BIGINT",
+      "num_50": "BIGINT",
+      "num_75": "BIGINT",
+      "num_985": "BIGINT",
+      "num_100": "BIGINT",
+      "num_unq": "BIGINT",
+      "total_secs": "DOUBLE"
+    },
+    "rows": 18396362,
+    "distinct_msno": 1103894,
+    "min_date": 20170301,
+    "max_date": 20170331,
+    "nulls_date": 0,
+    "total_secs_lt_0": 0,
+    "total_secs_gt_86400": 4200,
+    "total_secs_quantiles": [
+      119.22,
+      4582.99,
+      43805.51605000006
+    ]
+  }
+}
