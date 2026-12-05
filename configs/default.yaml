@@ -11,6 +11,7 @@ paths:
 cohort:
   new_user_buffer_days: 60        # first transaction at least this long after the table's first date
   registration_window_days: 60    # optional check: registered within this many days of first transaction
+  require_registration: true      # use the registration check (see DECISIONS.md)
   plan_days: 30
   n_users: 60000
   fit_share: 0.8
@@ -20,6 +21,9 @@ panel:
   partial_threshold: 0.05         # d >= this counts as a partial discount
   max_month: 24
   daily_secs_clip: [0, 86400]
+
+actions:
+  d_partial: 0.2013               # median observed partial depth (results/discount_check_summary.csv)
 
 mdp:
   horizon: 24

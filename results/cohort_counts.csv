@@ -1,0 +1,16 @@
+step,users
+all users in combined transactions,2426143
+A. first transaction on or after 20150302 (new subscriber by date),1824190
+B. A and registered 0 to 60 days before first transaction,652336
+   B: registration date missing,378705
+   B: registered after first transaction,57
+A: has at least one priced payment,1407699
+A: ... and no unpriced payments,1296800
+A: ... removed by 30-day filter (any other plan length),227771
+A: ...... of which only because of 31-day plans,4739
+A: ... eligible (all priced payments are 30-day),1069029
+B: has at least one priced payment,601816
+B: ... and no unpriced payments,583176
+B: ... removed by 30-day filter (any other plan length),83002
+B: ...... of which only because of 31-day plans,1979
+B: ... eligible (all priced payments are 30-day),500174

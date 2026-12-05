@@ -1,0 +1,15 @@
+,value
+same_day_payments_merged,1625.0
+users_returning_after_churn,9654.0
+payments_bad_expiry,27.0
+cancels_before_first_payment,29.0
+log_days,7338260.0
+log_days_clipped_low,259.0
+log_days_clipped_high,1316.0
+months_engagement_missing,34675.0
+tercile_cut_hours_low_med,3.749211018518518
+tercile_cut_hours_med_high,25.284184351851852
+users,60000.0
+user_months,472053.0
+months_cancel_known,435667.0
+months_censored,36386.0

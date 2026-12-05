@@ -1,0 +1,17 @@
+,value
+user_months,472053.0
+users,60000.0
+partial_months,438.0
+partial_months_t_ge_2,349.0
+free_months,6899.0
+free_months_t_ge_2,468.0
+free_months_t_ge_2_outcome_known,420.0
+partial_months_t_ge_2_outcome_known,309.0
+d_partial_median,0.20134228187919467
+cancel_rate_known_months,0.054022911994711556
+cancel_rate_full,0.043865974930394624
+cancel_rate_full_t_ge_2,0.03097502279329135
+cancel_rate_partial,0.0327455919395466
+cancel_rate_partial_t_ge_2,0.032362459546925564
+cancel_rate_free,0.6968892820286009
+cancel_rate_free_t_ge_2,0.1595238095238095
