@@ -97,3 +97,53 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
 - `d = 1 - paid / list`, clipped to [0, 1]; free if paid = 0; partial if d >= 0.05; else full.
 - `d_partial` = median observed partial depth = **0.2013** (149 list, 119 paid). The three common
   depths are 0.336 (paid 99), 0.201 (paid 119) and 0.134 (paid 129).
+
+### Discount check outcome and the user's decision (2026-12-05)
+- Partial discounts are 438 of 472,053 user-months (0.09%); 349 are in month 2 or later (309 with a
+  known outcome). Free months are 6,899, of which 6,431 are in month 1; 468 are in month 2 or later
+  (420 known). Price drops between months are almost all permanent plan switches (1,992 of 2,013).
+- **Proposal risk 2 applied:** the offer effects in the cancellation model are estimated on month 2
+  onward only. Month-1 offers get their own terms (`partial_t1`, `free_t1`), so free trials do not
+  set the effect of a later free month.
+- **Proposal risk 3 not triggered by the rule of thumb** (420 free months after month 1 is above 200).
+- **Decision (user, 2026-12-05): "Fit + assumed scenario."** Fit the cancellation model from data as
+  the spec says and report it. If the fitted model's optimal policy turns out to be trivial (always
+  full price), also run a scenario that keeps the fitted base churn and engagement but sets the offer
+  effects by assumption, with ranges in the config. Q1 and Q3 then use the scenario where the choice
+  matters, and Q2 reports both. To be settled in Phase 3.
+
+## Phase 2: models and validation
+
+### Cancellation model (`models/cancellation.py`, `results/cancel_model.csv`)
+- Fit on 347,254 fit-set user-months with a known outcome (46,123 users, 18,878 cancellations).
+  87 rows in month 2 or later with unknown `eng_prev` dropped.
+- Tenure bands {1, 2, 3, 4-6, 7-12, 13-24} kept as in the spec; every band has at least 30,000 rows.
+- Month 1 has no `eng_prev`, so the month-1 tenure band stands in for the "month-1 level" (a
+  separate month-1 engagement dummy would duplicate the band term exactly).
+- **Partial x eng_prev interaction dropped.** Those cells have 66 to 111 months and only 2 to 3
+  cancellations each, which cannot support three interaction terms. Free x eng_prev is kept.
+- Converged; pseudo R-squared 0.19.
+- Observation: at full price after month 1, users with more listening cancel more often (2.2% low,
+  3.2% medium, 4.0% high). The fitted `eng_low` term is negative and `eng_high` positive.
+
+### Engagement (`models/engagement.py`, `results/engagement_model.json`)
+- P(e_1) = (0.278, 0.361, 0.361) for low, medium, high, from 46,371 month-1 rows.
+- One pooled 3x3 matrix (302,354 transitions). The t <= 6 and t > 6 matrices differ by at most
+  0.032, below the 0.05 threshold (`engagement.split_threshold`), so they are not split.
+
+### Logging policy (`models/logging_policy.py`, `results/logging_policy.csv`)
+- P(action | tenure band, eng_prev, since_offer). Exact month is too sparse for actions this rare,
+  so tenure bands are used. Cells with fewer than 30 months (`logging_policy.min_cell`) use the
+  band's overall shares. Partial discounts come in runs: right after an offer month, 30 to 60% of
+  the next months in bands 3 to 12 are discounted again.
+
+### Validation (`experiments/validate.py`, `results/validation_*`, `figures/validation_*.pdf`)
+- 88,299 held-out user-months from 11,511 users (489 held-out users have no month with a known
+  outcome). Observed cancellation rate 5.28%, predicted 5.35%, AUC 0.776, Brier score 0.042.
+- By month: the prediction is inside the observed 95% interval in 21 of 24 months (misses at months
+  4, 13 and 19).
+- Calibration: 7 of 10 deciles inside the interval; the largest miss is decile 3 (predicted 2.04%,
+  observed 1.59%).
+- Survival under KKBox's estimated offer behaviour (200,000 simulated customers, seed 512) against
+  Kaplan-Meier on held-out users: largest gap 1.7 percentage points; inside the interval in 22 of
+  24 months. Month 12: 57.2% observed, 57.1% simulated. Month 24: 45.5% observed, 45.3% simulated.

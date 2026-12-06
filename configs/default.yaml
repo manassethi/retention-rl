@@ -22,6 +22,15 @@ panel:
   max_month: 24
   daily_secs_clip: [0, 86400]
 
+engagement:
+  split_threshold: 0.05           # use separate t <= 6 and t > 6 matrices if any entry differs by more
+
+logging_policy:
+  min_cell: 30                    # cells with fewer months fall back to the tenure band's shares
+
+validation:
+  n_sim_customers: 200000
+
 actions:
   d_partial: 0.2013               # median observed partial depth (results/discount_check_summary.csv)
 

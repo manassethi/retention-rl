@@ -1,0 +1,18 @@
+{
+  "heldout_rows": 88299,
+  "heldout_users": 11511,
+  "heldout_observed_rate": 0.05275257930440888,
+  "heldout_predicted_rate": 0.05346983648209832,
+  "heldout_auc": 0.7762906271471232,
+  "heldout_brier": 0.04226966475132929,
+  "months_predicted_inside_ci": 21,
+  "months_total": 24,
+  "deciles_predicted_inside_ci": 7,
+  "survival_months_inside_ci": 22,
+  "survival_max_abs_gap": 0.01680560315169971,
+  "survival_t12_km": 0.572104719891442,
+  "survival_t12_sim": 0.57051,
+  "survival_t24_km": 0.45474401428012223,
+  "survival_t24_sim": 0.453155,
+  "km_last_month": 24
+}

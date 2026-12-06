@@ -1,0 +1,9 @@
+{
+  "rows": 347254,
+  "users": 46123,
+  "cancels": 18878,
+  "dropped_t_ge_2_no_eng_prev": 87,
+  "log_likelihood": -59332.94882432787,
+  "pseudo_r2": 0.1908682476582907,
+  "converged": true
+}
