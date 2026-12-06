@@ -109,9 +109,11 @@ def inspect() -> dict:
         vals = con.execute(f"SELECT {select} FROM {rel}").fetchone()
         info = {"size_gb": round(csv.stat().st_size / 1e9, 3), "columns": cols}
         info.update(dict(zip(exprs.keys(), vals)))
-        info["head"] = con.execute(f"SELECT * FROM {rel} LIMIT 3").fetchdf().to_dict(orient="records")
         report[csv.name] = info
-        print(json.dumps({csv.name: info}, indent=2, default=str))
+        # sample rows are printed for a quick look but not saved: the results file is public and
+        # the competition data may not be redistributed
+        head = con.execute(f"SELECT * FROM {rel} LIMIT 3").fetchdf().to_dict(orient="records")
+        print(json.dumps({csv.name: {**info, "head": head}}, indent=2, default=str))
     out = ROOT / "results" / "raw_inspection.json"
     out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     return report
