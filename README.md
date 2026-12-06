@@ -168,7 +168,23 @@ python -m retention_rl.data.load inspect
 The raw files are about 40 GB once unpacked (`user_logs.csv` alone is about 30 GB).
 [data/README.md](data/README.md) lists what each file contains.
 
-### 3. Pipeline, in order
+### 3. Rebuild everything
+
+```powershell
+python -m retention_rl.run all
+```
+
+This runs every step below in order, then the tests, then compiles the report. `make all` does the
+same on a machine with GNU make. Single targets work too, for example `python -m retention_rl.run q3`
+or `make q3`; the targets are `data`, `panel`, `fit`, `validate`, `q1`, `q2`, `q3`, `q4`, `figures`,
+`tables`, `test`, `report` and `all`.
+
+The report step needs a LaTeX engine: `latexmk` if installed, otherwise
+[Tectonic](https://tectonic-typesetting.github.io) (on the PATH, or in `~/.tools/tectonic/`). Without
+either, compile `report/main.tex` in Overleaf.
+
+The individual steps, in order:
+
 
 | Step | Command | Writes |
 |---|---|---|
@@ -186,29 +202,40 @@ The raw files are about 40 GB once unpacked (`user_logs.csv` alone is about 30 G
 | Q3 sensitivity | `python -m retention_rl.experiments.q3_sensitivity` | `results/q3_*.csv`, `figures/q3_*.pdf` |
 | Q4 continuous model | `python -m retention_rl.models.continuous` | `results/continuous_model.json` |
 | Q4 agents (about 8 minutes, uses several cores) | `python -m retention_rl.experiments.q4_dqn` | `results/q4_*.csv`, `figures/q4_*.pdf` |
+| Report tables and number macros | `python -m retention_rl.tables` | `report/tables/*.tex` |
 
 Steps from "Cancellation model" on need only the files in `results/` and the panel, so the
 experiments can be rerun without touching the raw data again.
 
-### 4. Tests
+### 4. Report
+
+`report/main.tex` is the report draft. Every table in it is generated from `results/` by
+`retention_rl.tables`, and every number quoted in the text is a macro from
+`report/tables/numbers.tex`, so rerunning the experiments and then `python -m retention_rl.run report`
+updates the whole report. To edit it in Overleaf, upload the repository (or `report/` and `figures/`)
+and set `report/main.tex` as the main document.
+
+### 5. Tests
 
 ```powershell
 python -m pytest
 ```
 
-The 27 tests check, among other things:
+The 28 tests check, among other things:
 - the panel builder on hand-made toy customers;
 - backward induction against brute-force search on a tiny MDP;
 - exact policy evaluation against 100,000 simulated customers;
 - that the simulator's transition frequencies match the model;
 - that Q-learning reaches within 1% of the optimum on a tiny problem;
-- for the continuous model, that the binned transitions match simulated draws.
+- for the continuous model, that the binned transitions match simulated draws;
+- that every table and number macro the report uses is generated from `results/`.
 
 ---
 
 ## Repository layout
 
 ```
+Makefile                    make targets (same as python -m retention_rl.run)
 configs/default.yaml        all parameters and seeds
 DECISIONS.md                every judgment call, with reasons and counts
 data/README.md              what the raw files contain (raw and processed data are not tracked)
@@ -220,9 +247,12 @@ src/retention_rl/
   solvers/                  backward_induction.py, policy_eval.py
   agents/                   q_learning.py, dqn.py, baselines.py
   experiments/              validate.py, q1_sweeps.py, q2_compare.py, q3_sensitivity.py, q4_dqn.py
+  tables.py                 report tables and number macros, generated from results/
+  run.py                    task runner
 tests/                      pytest suite
 results/                    every number used in the write-up (CSV and JSON)
 figures/                    every figure (PDF)
+report/                     main.tex (report draft), tables/ (generated), main.pdf
 ```
 
 ## Limits

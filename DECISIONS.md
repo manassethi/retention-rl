@@ -289,3 +289,20 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
 - The DQN reaches nearly the same value with a different policy: it discounts almost everyone in
   months 2 to 7 (4.3 to 5.8 offers per customer, against 3.9 for the benchmark), while the benchmark
   targets by engagement (`figures/q4_policy_maps.pdf`). The value is flat across these policies.
+
+## Phase 7: tables, task runner, report draft
+
+- **LaTeX engine.** No TeX installation on this machine. With the user's approval (2026-12-06),
+  Tectonic 0.17.0 (official release, single program) was downloaded to `~/.tools/tectonic/`.
+  `retention_rl.run pdf` uses latexmk if present, otherwise Tectonic. The report uses only standard
+  packages (geometry, amsmath, graphicx, booktabs, caption, float, hyperref), so it also compiles
+  in Overleaf.
+- **make.** GNU make is not installed. The user chose a Makefile plus a Python task runner with the
+  same targets (`python -m retention_rl.run <target>`), so nothing extra needs installing.
+- **Generated numbers.** Every table is written by `retention_rl.tables` from `results/`, and every
+  number in the report text is a macro in `report/tables/numbers.tex`. A test checks that every
+  macro and table the report uses is generated.
+- **One number left out of the report.** The DQN debugging check (with Huber threshold 1, the
+  learned month-1 value of always-full-price went to about 18.6 against the exact 12.94) came from a
+  scratch run, not a results file, so the report describes it without the numbers and points here.
+- **Wide tables** are scaled to the text width (`\genwide`), so a long label never runs into the margin.

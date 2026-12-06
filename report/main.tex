@@ -1,0 +1,541 @@
+% IOE 512, Assignment 8: report draft.
+% Numbers in the text are macros from tables/numbers.tex and every table is generated from
+% results/ by `python -m retention_rl.tables`. Do not type numbers by hand: rerun the code instead.
+% TODO(Mansi): in Overleaf, upload the whole repository (or at least report/ and figures/) and set
+% report/main.tex as the main document. The paths below work from either the repo root or report/.
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{../figures/}{figures/}}
+\newcommand{\gen}[1]{\IfFileExists{tables/#1.tex}{\input{tables/#1.tex}}{\input{report/tables/#1.tex}}}
+% wide tables are scaled down to the text width
+\newcommand{\genwide}[1]{\resizebox{\textwidth}{!}{\gen{#1}}}
+\gen{numbers}
+
+\title{When to offer a discount: retention offers as a finite-horizon MDP,\\
+solved exactly and learned by reinforcement learning}
+\author{Mansi Sethi\\IOE 512, Assignment 8}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+% TODO(Mansi): rewrite the abstract in your own words once the sections below are final.
+A subscription service can offer a customer a discount to stop them from cancelling. The discount
+costs revenue now and may keep the customer longer, but it may also teach the customer to wait for
+the next deal. I model a customer's first 24 paid months as a finite-horizon Markov decision process
+fitted to the public KKBox music-subscription data, solve it exactly by backward induction, and ask
+how close reinforcement learning gets without being told the model. In the main scenario, planning
+ahead earns \GainMain{} more revenue per customer than charging full price or than a rule that looks
+one month ahead. Tabular Q-learning with enough experience gets within \GapLearnedMain{} of the
+optimum. The gain from planning ahead depends heavily on the ``waiting for a deal'' effect: it falls
+to zero once that effect is \QthreeNoOfferFitted{} of its fitted size. With continuous engagement, a
+double DQN reaches \DQNPct\% of a near-exact benchmark.
+\end{abstract}
+
+% ==================================================================================================
+\section{The question and why it matters}
+
+Many subscription businesses send retention offers: a month at a reduced price, or a free month, to a
+customer who might otherwise leave. An offer has three effects. It gives up revenue in the month it is
+used. It may make the customer less likely to cancel that month. And it may change what the customer
+expects, so that after an offer they are more likely to cancel unless they get another one. The first
+two effects are immediate; the third shows up only in later months.
+
+A rule that looks only at the current month sees the first two effects and misses the third. The
+question of this project is therefore: \emph{when should the service make an offer, and how much does
+planning over the whole customer lifetime earn compared with simple rules?} A second question is
+methodological: if the service does not know the model, can reinforcement learning find a good policy
+from simulated experience, and how much experience does it need?
+
+% ==================================================================================================
+\section{Data and what the discounts look like}
+
+The data are the public KKBox churn-prediction data (the Kaggle competition ``WSDM KKBox's churn
+prediction challenge''): payment transactions, daily listening logs and member
+information for a music-streaming service in Taiwan, from 2015 to March 2017.
+
+\paragraph{Cohort.} I keep new subscribers only, so that each customer's month count is known: the
+first transaction is at least 60 days after the data begin, and the customer registered 0 to 60 days
+before it. I also require that every paid plan is a 30-day plan, so that one plan equals one month.
+Table~\ref{tab:cohort} shows how many users each step keeps. From the \CohortEligible{} eligible
+users I draw a random sample of \SampleUsers{} and split them by user into a fit set (\FitShare) and a
+held-out set.
+
+\begin{table}[H]
+\centering
+\caption{Building the cohort (users remaining after each step).}
+\label{tab:cohort}
+\gen{tab_cohort}
+\end{table}
+
+\paragraph{Monthly panel.} Month $t$ is a customer's $t$-th paid 30-day period. Following KKBox's own
+churn rule, a customer \emph{renews} if the next payment comes no later than 30 days after the current
+membership expires, and otherwise has \emph{cancelled}. Months whose outcome falls after the end of the
+data are censored: they are kept for the engagement estimates but not for the cancellation model
+(\MonthsCensored{} of \UserMonths{} user-months). Each month's action comes from its payment:
+discount depth $d = 1 - \text{paid}/\text{list price}$; ``free'' if nothing was paid, ``partial'' if
+$d \ge 0.05$, otherwise ``full''. Engagement is the listening time in that billing period, cut into
+terciles (low below \CutLowHours{} hours a month, high above \CutHighHours{} hours).
+
+\paragraph{Discounts are rare.} Table~\ref{tab:actions} and Figure~\ref{fig:discount} show the key
+fact about this data set: only \PartialMonths{} of \UserMonths{} user-months (\PartialShare) carry a
+partial discount, at three common depths (\PartialDepths). Free months are more common
+(\FreeShare), but almost all of them are free trials in month 1 (\FreeShareMonthOne{} of month-1
+payments); only \FreeMonthsLater{} free months occur after month 1. I set the partial discount in the
+model to the median observed depth, $d = \DPartial$.
+
+\begin{table}[H]
+\centering
+\caption{How often each action appears in the panel.}
+\label{tab:actions}
+\gen{tab_actions}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.75\textwidth]{discount_by_month.pdf}
+\caption{Share of paid months with a partial discount or a free month, by month of tenure. Free months
+cluster in month 1 (trials).}
+\label{fig:discount}
+\end{figure}
+
+% TODO(Mansi): say here, in your words, why so few discounts matters (proposal risks 2 and 3).
+
+% ==================================================================================================
+\section{The model in plain terms}
+
+Table~\ref{tab:rl} lists the parts of the decision problem. The state is deliberately small: it holds
+what the service would know at the start of a month and what the fitted model says matters.
+
+\begin{table}[H]
+\centering
+\caption{The decision problem as a Markov decision process.}
+\label{tab:rl}
+\begin{tabular}{p{0.2\textwidth}p{0.72\textwidth}}
+\toprule
+Element & In this project \\
+\midrule
+Time step & One paid month, $t = 1, \dots, 24$ (finite horizon) \\
+State & A start state in month 1; from month 2, last month's engagement (low, medium, high) and the
+months since the last offer (1, 2, 3, or 4 and more / never): 12 states. Plus an absorbing
+``cancelled'' state. 14 states in total. \\
+Actions & Full price ($d=0$), partial discount ($d=\DPartial$), free month ($d=1$) \\
+Reward & Revenue $1-d$ collected at the start of the month: 1, \PartialReward{} or 0 \\
+Transition & With probability $p(t, s, a)$ the customer cancels and moves to the cancelled state.
+Otherwise engagement moves by a fitted $3\times3$ matrix, and ``months since offer'' resets to 1 after
+an offer or grows by one. \\
+Objective & Expected discounted revenue over 24 months, discount factor $\gamma = \GammaMain$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Cancellation model.} The probability of cancelling at the end of month $t$ is a logistic
+regression fitted on \CancelRows{} fit-set months (\CancelEvents{} cancellations):
+\[
+\operatorname{logit} p(t,s,a) = \beta_0 + \beta_{\text{tenure}(t)} + \beta_{\text{eng}(s)}
++ \beta_{\text{since}(s)} + \beta_{a} + \beta_{a \times \text{eng}(s)},
+\]
+with tenure bands $\{1, 2, 3, 4\text{--}6, 7\text{--}12, 13\text{--}24\}$. The coefficients are in
+Appendix~\ref{app:coef}. The two that drive the results are the offer effect (a partial discount in
+month 2 or later: $\CoefPartial$, SE $\SEPartial$) and the ``waiting for a deal'' terms for an offer
+one, two and three months ago ($\CoefSinceOne$, $\CoefSinceTwo$, $\CoefSinceThree$). The waiting terms
+are large: a customer who received an offer last month is much more likely to cancel.
+
+\paragraph{Engagement.} The month-1 engagement level and a $3\times 3$ transition matrix pooled over
+months (Appendix~\ref{app:coef}); the matrix for months 2 to 6 and for later months differ by at most
+\EngMaxDiff, so one matrix is used. Engagement does not depend on the action.
+
+\paragraph{Validation.} On \ValUsers{} held-out users the model predicts a monthly cancellation rate
+of \ValPredicted{} against \ValObserved{} observed (AUC \ValAUC). The predicted rate is inside the 95\%
+interval in \ValMonthsInside{} of \ValMonthsTotal{} months and \ValDecilesInside{} of 10 calibration
+deciles. Customers simulated under the company's own estimated offer behavior stay to month 12 with
+probability \ValSimTwelve, against \ValKMTwelve{} from the Kaplan--Meier curve of held-out users; the
+two survival curves never differ by more than \ValSurvGap{} percentage points (Appendix~\ref{app:val}).
+
+\paragraph{Two scenarios for the offer effects.} With the coefficients as fitted, the best policy is
+simply to always charge full price ($V(s_0) = \VstarFitted$): the waiting terms outweigh the benefit of
+the discount. Because the offer terms rest on very few discounted months, I also use an
+\emph{assumed} scenario, which is the main one in this report. It keeps the fitted base churn and
+engagement and sets the offer terms by assumption, anchored to the fitted numbers: the discount effect
+is \OfferScale{} times the fitted one, the free-month effect is \FreeMultiple{} times the discount
+effect, and the waiting terms are \WaitScale{} times the fitted ones. Section~\ref{sec:q3} shows how the
+conclusions move as these assumptions change.
+% TODO(Mansi): decide how strongly to defend the assumed scenario; this was your call (Dec 5).
+
+% ==================================================================================================
+\section{Methods}
+
+\subsection{Backward induction (exact benchmark)}
+The horizon is finite, so the optimal policy can be computed exactly, one month at a time from the end.
+Let $V_{25}(s) = 0$. For $t = 24, 23, \dots, 1$:
+\begin{align*}
+Q_t(s,a) &= R(s,a) + \gamma \sum_{s'} P_t(s' \mid s,a)\, V_{t+1}(s'),\\
+V_t(s) &= \max_a Q_t(s,a), \qquad \pi^*_t(s) = \arg\max_a Q_t(s,a).
+\end{align*}
+Ties go to full price, so an offer is chosen only when it is strictly better. Any fixed policy $\pi$ is
+scored exactly the same way with the maximum replaced by the policy's action (policy evaluation), and
+a forward pass over the state distribution gives retention and offers per customer. All policies in
+Q1 to Q3 are compared with these exact numbers, not with simulations.
+
+\subsection{Tabular Q-learning}
+The agent does not see $P$ or $R$. It plays customers in a simulator built from the same arrays and
+keeps a table $Q_t(s,a)$. After taking action $a$ in state $s$ in month $t$ and seeing reward $r$ and
+next state $s'$:
+\[
+Q_t(s,a) \leftarrow Q_t(s,a) + \alpha\Big(r + \gamma \max_{a'} Q_{t+1}(s',a') - Q_t(s,a)\Big),
+\]
+where the bracket is just $r - Q_t(s,a)$ if the customer cancelled or $t = 24$. Actions are chosen
+$\varepsilon$-greedily. The learning rate is either a constant $\alpha$ or $1/n_t(s,a)$, the inverse of
+the number of updates of that entry, which turns each $Q$ entry into a running average.
+Q1 changes one setting at a time around a default (rate $1/n$, $\varepsilon$ falling exponentially from
+1 to 0.01 over the first half of training, $10^5$ episodes), with 10 seeds per setting. The learned
+greedy policy is scored by its exact value gap
+$100\,(V^*(s_0) - V^{\pi}(s_0)) / V^*(s_0)$.
+
+\subsection{Continuous engagement and double DQN (Q4)}
+In Q4 engagement is the continuous $x = \log(1 + \text{monthly hours})$ instead of a tercile. Its
+dynamics are fitted as $x_{t+1} = \max(0,\ a + b\,x_t + c\,[x_t = 0] + \sigma\varepsilon)$ by maximum
+likelihood (a censored regression, since \ZeroShareNext{} of months have zero hours), and the
+cancellation model is refitted with $x$ in place of the terciles. A grid version of this model (bin 0 =
+zero hours, the other bins quantiles of positive $x$, Tauchen-style transitions) is solved by backward
+induction and serves as the benchmark.
+
+The double DQN replaces the table with a neural network $Q_\theta(\text{features}, a)$: input
+[standardized $x_{t-1}$, $t/24$, one-hot months since offer], two hidden layers of 64 ReLU units, three
+outputs. Training repeats: simulate a batch of customer-months with $\varepsilon$-greedy actions, store
+the transitions in a replay buffer, sample 256 of them and take one gradient step on the Huber loss
+between $Q_\theta(o,a)$ and the target
+\[
+y = r + \gamma\,(1-\text{done})\; Q_{\bar\theta}\big(o',\ \arg\max_{a'} Q_\theta(o',a')\big),
+\]
+where the online network $\theta$ picks the next action and a slowly updated copy $\bar\theta$ (synced
+every 1{,}000 steps) scores it. Using two networks this way reduces the upward bias of plain DQN.
+
+% ==================================================================================================
+\section{Results}
+
+\subsection{Q2: what planning ahead earns}
+Table~\ref{tab:q2} compares the optimal policy with the best learned policy and three simple rules in
+the main scenario. The optimal policy earns \VstarMain{} per customer, \GainMain{} more than always
+charging full price (\VfullMain). The one-month look-ahead rule never makes an offer, because the
+benefit of a discount arrives in later months, so it does no better than always charging full price.
+Discounting every low-engagement customer is the worst rule (\GapLowMain{} below optimal): those
+customers are not the ones most likely to cancel in this data.
+
+\begin{table}[H]
+\centering
+\caption{Q2, main (assumed) scenario, $\gamma = \GammaMain$. Exact values. ``Offers'' is the
+expected number of discounted months per customer.}
+\label{tab:q2}
+\genwide{tab_q2_assumed}
+\end{table}
+
+\paragraph{What the optimal policy does} (Figure~\ref{fig:heatmap}). Every customer gets the partial
+discount in months 1 and 2. In months 3 to \LastOfferMonth{} the discount continues only for customers
+whose listening last month was medium or high; from month 7 everyone pays full price, and once a
+customer is moved to full price the discount does not come back. Free months are never used. Retention
+at month 12 rises from \RetFullMain{} to \RetOptMain. The reason for the pattern is the waiting
+effect: stopping a run of discounts raises the chance of cancelling for the next three months, so the
+policy either keeps a customer on the discount through the high-risk early months or never starts.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{policy_heatmap_assumed.pdf}
+\caption{Optimal action by month, last month's engagement and months since the last offer (main
+scenario).}
+\label{fig:heatmap}
+\end{figure}
+
+The size of the gain depends on how much the future counts (Table~\ref{tab:q2gamma}): it is
+\GainLowGamma{} at $\gamma = \GammaLow$ and \GainHighGamma{} at $\gamma = \GammaHigh$. In the fitted
+scenario every rule except the low-engagement one coincides with the optimum, always full price
+(Appendix~\ref{app:extra}).
+
+\begin{table}[H]
+\centering
+\caption{Q2 at three discount factors (main scenario): value per customer and gap to the optimum.}
+\label{tab:q2gamma}
+\genwide{tab_q2_gamma}
+\end{table}
+
+\subsection{Q1: how close does tabular Q-learning get?}
+Table~\ref{tab:q1} and Figure~\ref{fig:q1} show the value gap of the learned policy when one setting
+is changed at a time. Three findings stand out.
+
+\begin{enumerate}
+\item \textbf{The learning rate matters most.} With $1/n$ the default reaches a gap of
+\QDefaultGap\% (SD \QDefaultSD); constant rates do much worse, from \QConstSmallGap\% at 0.01 to
+\QConstLargeGap\% at 0.5. Rewards here are very noisy (a customer either cancels or not), and a
+constant rate keeps reacting to the latest few customers, while $1/n$ averages over all of them.
+\item \textbf{More experience helps steadily.} The gap falls from \QThousandGap\% with $10^3$
+customers to \QMillionGap\% (SD \QMillionSD) with $10^6$. Exploration settings matter less; a linear
+decay of $\varepsilon$ (\QLinearGap\%) did slightly better than the exponential default.
+\item \textbf{The stopping rule saves time without losing value here.} Stopping when no $Q$ entry
+moved by more than 0.01 over 1{,}000 customers ended runs after \QTolMin{} to \QTolMax{} customers with
+the same gap as the fixed budget. Tighter tolerances never triggered before the $10^6$ cap.
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q1: value gap to the optimum (\%) over 10 seeds, main scenario. ``Match'' is the share of
+the optimal policy's visited states where the learned action agrees.}
+\label{tab:q1}
+\gen{tab_q1}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{q1_sweep_summary.pdf}
+\caption{Q1: value gap by setting (mean and SD over 10 seeds).}
+\label{fig:q1}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{q1_learning_curves_lr.pdf}
+\caption{Q1 learning curves by learning rate: the exact value gap of the greedy policy as training
+goes on (mean and SD over 10 seeds).}
+\label{fig:q1curves}
+\end{figure}
+
+The best setting ($10^6$ customers) was retrained at each discount factor and the seed with the median
+value kept. In Table~\ref{tab:q2} it sits \GapLearnedMain{} below the optimum while making fewer
+offers (\OffersLearnedMain{} against \OffersOptMain{} per customer); it agrees with the optimal action
+in \QBestMatch{} of the states the optimal policy visits. No learned policy ever scored above the exact
+optimum, which the code checks on every run.
+% TODO(Mansi): add your reading of why Q-learning under-offers (rarely visited discount states?).
+
+\subsection{Q3: the ``waiting for a deal'' effect}
+\label{sec:q3}
+The waiting terms are multiplied by $\lambda$ and the problem is solved again for each value
+(Table~\ref{tab:q3}, Figure~\ref{fig:q3}). In the main scenario, the gain from planning ahead falls
+from \QthreeGainZero{} with no waiting effect to \QthreeGainOneHalf{} at $\lambda = 1.5$, and from
+$\lambda = \QthreeNoOfferLambda$ on the best policy never discounts. That threshold is
+\QthreeNoOfferFitted{} times the fitted size of the waiting effect. In the fitted scenario the gain is
+\QthreeFittedGainZero{} without a waiting effect and \QthreeFittedGainHalf{} at half of it, and zero
+from the fitted size on. Across all values the one-month look-ahead rule never makes an offer and free
+months are never optimal.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q3: scaling the waiting terms by $\lambda$ ($\lambda = 1$ is the scenario as defined).}
+\label{tab:q3}
+\gen{tab_q3}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{q3_lambda.pdf}
+\caption{Q3: value of the optimal and look-ahead policies, the gain from planning ahead, and offers per
+customer, as the waiting effect grows.}
+\label{fig:q3}
+\end{figure}
+
+The two effects trade off against each other (Table~\ref{tab:q3grid}, Figure~\ref{fig:q3grid}). If the
+discount itself is stronger ($\mu$ times the scenario's offer terms), offers stay worth making at
+larger waiting effects: at $\mu = 2$ the gain is still \QthreeMuTwoLambdaTwo{} at $\lambda = 2$.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q3: gain of the optimal policy over the look-ahead rule (\% of optimal), main scenario, as
+the waiting effect ($\lambda$) and the offer effect ($\mu$) are scaled.}
+\label{tab:q3grid}
+\gen{tab_q3_grid}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{q3_grid.pdf}
+\caption{Q3: the same grid as a heat map.}
+\label{fig:q3grid}
+\end{figure}
+
+\subsection{Q4: continuous engagement and a double DQN}
+The censored engagement model fits $a = \ARa$, $b = \ARb$, $c = \ARc$, $\sigma = \ARsigma$ on
+\ARRows{} consecutive month pairs; the negative $c$ makes a month with no listening more likely to be
+followed by another. The cancellation model with continuous $x$ fits slightly better than the tercile
+version (log-likelihood \LLContinuous{} against \LLTercile, with one fewer term).
+
+\paragraph{Benchmark.} The optimal value of the grid model barely changes with the grid:
+\VbenchSmall, \VbenchMid{} and \VbenchLarge{} for 25, 50 and 100 bins (Table~\ref{tab:q4bench}).
+The \BenchBins-bin policy, run through the continuous simulator on the test customers, earns
+\BenchMC{} (95\% interval \BenchMCLow{} to \BenchMCHigh), which contains its exact value.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q4 benchmark: exact value of the grid model and the simulated value of its policy in the
+continuous model (\NEval{} customers).}
+\label{tab:q4bench}
+\gen{tab_q4_benchmark}
+\end{table}
+
+\paragraph{Agents.} All policies are scored on the same \NEval{} fresh customers, with the same
+engagement paths and the same random numbers for cancellation (common random numbers), so the
+differences between policies are not blurred by different customer draws (Table~\ref{tab:q4},
+Figure~\ref{fig:q4}). The double DQN reaches \DQNPct\% of the benchmark (SD \DQNSD{} over
+\QfourSeeds{} seeds, range \DQNMin{} to \DQNMax). Tabular Q-learning on terciles of $x$ reaches
+\TabPct\% on average but varies more across seeds (\TabMin{} to \TabMax; one seed learned to always
+charge full price). Always charging full price earns \FullPctQfour\%.
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q4: revenue per customer as \% of the benchmark's exact value, \NEval{} test customers never
+used for tuning.}
+\label{tab:q4}
+\genwide{tab_q4_eval}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.8\textwidth]{q4_eval.pdf}
+\caption{Q4: each dot is one trained policy, with its 95\% interval.}
+\label{fig:q4}
+\end{figure}
+
+The DQN gets close to the benchmark with a different policy (Figure~\ref{fig:q4maps}): it discounts
+almost everyone in months 2 to 7 (\DQNOffers{} offers per customer against \BenchOffers{} for the
+benchmark), while the benchmark targets the discount by engagement. Several policies earn almost the
+same, so a small value gap does not mean the learned policy looks like the optimal one.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{q4_policy_maps.pdf}
+\caption{Q4: action by month and last month's log hours, for a customer whose last offer was 4 or more
+months ago (top) or last month (bottom). Median seed of each agent.}
+\label{fig:q4maps}
+\end{figure}
+
+\paragraph{Two changes were needed to train the DQN.} First, with the usual Huber threshold of 1 the
+network learned values as if customers never cancel and settled on always charging full price. A
+cancellation gives a target of at most one month's revenue, while the prediction is the value of a
+customer who stays, more than ten times larger; the Huber loss treats such large errors as outliers and
+caps their pull, so the fit follows the customers who stay. Evaluating the fixed always-full policy
+with the same training loop confirmed it: the learned month-1 value came out far above the exact one
+(DECISIONS.md, Phase 6). With a threshold of \HuberDelta, wider than any possible error (values lie
+between 0 and 24), the same check settles near the exact values. Second, a smaller learning rate (\DQNLR{} instead of 0.001) gave steadier
+training. Table~\ref{tab:q4tune} records the light tuning; each run trained on \DQNSteps{} million
+customer-months and took about \DQNSeconds{} seconds.
+% TODO(Mansi): the recorded tuning run (Table q4tune) does not single out lr = 1e-4; it was chosen from
+% an earlier trial for not collapsing late in training. Decide how you want to present this.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{q4_dqn_curve.pdf}
+\caption{Q4: DQN learning curves on the tuning customers, one line per seed.}
+\label{fig:q4curve}
+\end{figure}
+
+% ==================================================================================================
+\section{What can and cannot be concluded}
+
+\begin{itemize}
+\item \textbf{The comparison between methods is sound within the model.} Every learned policy is scored
+exactly (Q1 to Q3) or on the same customers as the benchmark (Q4), so statements such as ``Q-learning
+gets within \GapLearnedMain{} of the optimum'' are about the methods, not about noise.
+\item \textbf{The offer effects are associations, not causal effects.} They describe who received
+discounts in the past and what happened to them. Discounts are rare (\PartialShare{} of months), and
+KKBox presumably did not hand them out at random. A real policy should not be built on these numbers
+without an experiment.
+\item \textbf{The main scenario is an assumption.} With the fitted numbers, the best policy is to never
+discount. The assumed scenario was chosen to make the learning problem non-trivial, and Q3 shows that
+the gain from planning ahead disappears once the waiting effect reaches \QthreeNoOfferFitted{} of its
+fitted size. The lesson that holds across scenarios is qualitative: when offers change future behavior, a one-month rule
+cannot see it, and planning ahead can be worth several percent of revenue.
+\item \textbf{The simulator is the model.} Engagement is assumed not to respond to offers, and the RL
+agents learn in a simulator built from the fitted model, so their success says nothing about how
+they would do on real customers.
+\end{itemize}
+
+% ==================================================================================================
+\section{Next step}
+The natural next step is off-policy evaluation: estimating, from KKBox's logged decisions alone, what
+the learned policies would have earned. The logging policy (the probability of each action in each
+state) is already estimated and saved for this purpose. With so few logged discounts, importance
+weights would be large, so an estimator that combines the fitted model with the logged data (a doubly robust estimator) would be needed.
+% TODO(Mansi): add your own closing paragraph.
+
+% ==================================================================================================
+\appendix
+\section{Model coefficients}
+\label{app:coef}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Cancellation model (logistic regression, fit set, \CancelRows{} months, \CancelUsers{} users).}
+\label{tab:coef}
+\gen{tab_cancel_model}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Engagement: transition probabilities between months (\EngPairs{} pairs) and month-1 levels.}
+\label{tab:eng}
+\gen{tab_engagement}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q4 cancellation model with continuous $x = \log(1+\text{hours})$.}
+\label{tab:coefcont}
+\gen{tab_cancel_continuous}
+\end{table}
+
+\section{Validation on held-out users}
+\label{app:val}
+
+\begin{figure}[H]
+\centering
+\includegraphics[height=5.6cm]{validation_by_month.pdf}\hfill
+\includegraphics[height=5.6cm]{validation_calibration.pdf}
+\caption{Predicted against observed cancellation rate by month (left) and by predicted-probability
+decile (right), held-out users, with 95\% intervals.}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{validation_survival.pdf}
+\caption{Kaplan--Meier survival of held-out users against customers simulated under the estimated
+logging policy.}
+\end{figure}
+
+\section{Additional results}
+\label{app:extra}
+
+\begin{table}[H]
+\centering
+\caption{Q2 in the fitted scenario ($\gamma = \GammaMain$).}
+\genwide{tab_q2_fitted}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\caption{Q4 DQN tuning: value as \% of the benchmark at checkpoints (one seed, tuning customers).}
+\label{tab:q4tune}
+\gen{tab_q4_tuning}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{q1_learning_curves_eps.pdf}
+\caption{Q1 learning curves by exploration schedule.}
+\end{figure}
+
+\end{document}
