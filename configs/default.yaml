@@ -39,4 +39,19 @@ mdp:
   gamma: 0.98
   gamma_alternatives: [0.95, 0.99]
 
+# Offer effects. "fitted" uses the cancellation model as estimated. Its optimal policy is always
+# full price, so (user's decision, 2026-12-05) the "assumed" scenario keeps the fitted base churn and
+# engagement and sets the offer terms by assumption, anchored to fitted numbers (see mdp.py and
+# DECISIONS.md). Q1 and Q3 use the main scenario; Q2 reports both.
+scenarios:
+  main: assumed
+  assumed:
+    offer_scale: 0.5        # partial effect = 0.5 x fitted partial coefficient (-1.896) = -0.948
+    free_multiple: 2.0      # free effect = 2 x partial effect = -1.896
+    wait_scale: 0.3         # since_1..3 = 0.3 x fitted (1.707, 1.473, 0.976) = 0.512, 0.442, 0.293
+  # range explored in Phase 3 (results/scenario_grid.csv)
+  grid:
+    offer_scale: [0.25, 0.5, 0.75]
+    wait_scale: [0.0, 0.15, 0.3, 0.6, 1.0]
+
 # Filled in during Phases 1 to 7.

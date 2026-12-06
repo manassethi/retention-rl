@@ -147,3 +147,42 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
 - Survival under KKBox's estimated offer behaviour (200,000 simulated customers, seed 512) against
   Kaplan-Meier on held-out users: largest gap 1.7 percentage points; inside the interval in 22 of
   24 months. Month 12: 57.2% observed, 57.1% simulated. Month 24: 45.5% observed, 45.3% simulated.
+
+## Phase 3: MDP, solvers, baselines
+
+### MDP state (user's decision, 2026-12-05)
+- **The spec's month-by-month state is used, not the proposal's.** The proposal's state was
+  engagement x tenure band (<6, 6-12, >12) x months since offer (36 + 1 states). The spec uses the
+  exact month t with engagement x months since offer: 1 start state, 12 states per month for
+  months 2 to 24, and a terminal state (278 month-state pairs). With a 24-month cap the best action
+  depends on the exact month, so tenure bands alone would not give a Markov model; the proposal's
+  states are a coarser version of these. Tenure bands still enter through the cancellation model.
+- The proposal says "value iteration"; with a fixed 24-month horizon this is backward induction.
+- States that cannot be reached (start state after month 1, regular states in month 1) still get
+  valid transition rows from the same formula, so every row of P sums to 1.
+- Ties in the solver and in greedy learned policies go to full price.
+
+### Fitted scenario result
+- Under the fitted cancellation model the optimal policy never makes an offer on any reachable
+  state: V*(s0) = 12.900 at gamma 0.98, equal to always-full and to the one-month look-ahead rule.
+  It offers only in states that need an earlier offer to be reached. Planning ahead earns nothing,
+  which triggers the user's "fit + assumed scenario" decision.
+
+### Assumed scenario (settled 2026-12-05)
+- Base terms (intercept, tenure bands, engagement) stay fitted. Offer terms are set by assumption,
+  each tied to a fitted number (`configs/default.yaml`, `scenarios.assumed`; code in
+  `mdp.scenario_overrides`):
+  - partial effect in the month of the offer, all months: 0.5 x fitted `partial` (-1.896) = -0.948.
+    Reason: the fitted effect comes from 309 months and is likely inflated by who was offered,
+    so only half is credited to the offer.
+  - free effect: 2 x the partial effect = -1.896. The fitted free terms have the wrong sign for a
+    causal effect (offers go to people already leaving), so they are not used. Free x engagement
+    terms set to 0.
+  - waiting effect since_1..3: 0.3 x fitted (1.707, 1.473, 0.976) = (0.512, 0.442, 0.293). Reason:
+    most of the fitted after-offer increase comes from users ending a month-1 free trial, which is
+    not a reaction to a retention offer.
+- `results/scenario_grid.csv` shows how the result moves over offer_scale {0.25, 0.5, 0.75} x
+  wait_scale {0, 0.15, 0.3, 0.6, 1.0}. With the default values the optimal policy earns 13.511
+  against 12.900 for always-full and the look-ahead rule (4.5% more). The gain is 0 once the waiting
+  effect reaches 0.6 of the fitted value (at offer_scale 0.5).
+- `scenarios.main: assumed` is used for Q1 and Q3; Q2 reports both scenarios.
