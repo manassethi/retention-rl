@@ -186,3 +186,30 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
   against 12.900 for always-full and the look-ahead rule (4.5% more). The gain is 0 once the waiting
   effect reaches 0.6 of the fitted value (at offer_scale 0.5).
 - `scenarios.main: assumed` is used for Q1 and Q3; Q2 reports both scenarios.
+
+## Phase 4: Q1 and Q2
+
+### Q1 sweeps (`experiments/q1_sweeps.py`, `results/q1_*.csv`, `figures/q1_*.pdf`)
+- Default: learning rate 1/n(t, s, a), epsilon exponential decay from 1.0 to 0.01 over the first half
+  of the episodes, 100,000 episodes, fixed budget. 10 seeds per setting (seed 512000 + i). The same
+  10 seeds are used for every setting.
+- Run on the main (assumed) scenario, and also on the fitted scenario for reference.
+- **Exploration schedule held fixed in absolute episodes for the stopping runs and learning curves.**
+  A first run gave the tolerance-stopping settings a 1,000,000-episode cap, which also stretched the
+  epsilon decay to 500,000 episodes, so those runs explored ten times longer than the default and the
+  comparison was not about the stopping rule alone. Now epsilon reaches its floor after 50,000
+  episodes in the stopping runs and in the learning curves too. Check: every learning curve at
+  100,000 episodes reproduces the matching sweep point exactly.
+- The episodes sweep keeps the decay at half of each budget (so a 10^6 budget explores for 500,000
+  episodes). This is the spec's "number of episodes" factor as a learner would set it up; the
+  learning curves show the other reading (more episodes with the same schedule).
+- Tolerances 0.001 and 0.0001 never stop the run before the 1,000,000-episode cap; tolerance 0.01
+  stops after 54,000 to 213,000 episodes (assumed scenario).
+- No learned policy beat the optimum under exact evaluation (checked in code for every run).
+- Q1 took about 4 minutes of compute in total, well inside the 2-hour target; nothing was cut.
+
+### Best learned policy for Q2
+- Best setting = lowest mean gap, ties broken by fewer episodes: 1,000,000 episodes (both scenarios).
+- Retrained at gamma 0.95, 0.98 and 0.99 with the same 10 seeds. The saved policy
+  (`results/q1_best_policy_<scenario>_g<gamma>.npy`) is the seed with the median value, so the Q2
+  row shows a typical run rather than the luckiest one.

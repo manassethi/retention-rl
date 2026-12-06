@@ -54,4 +54,21 @@ scenarios:
     offer_scale: [0.25, 0.5, 0.75]
     wait_scale: [0.0, 0.15, 0.3, 0.6, 1.0]
 
-# Filled in during Phases 1 to 7.
+# Q1: tabular Q-learning sweeps, one factor at a time around the default
+q1:
+  seeds: 10
+  default:
+    n_episodes: 100000
+    alpha_mode: "1/n"
+    eps_mode: exponential
+    eps0: 1.0
+    eps_min: 0.01
+    decay_frac: 0.5          # epsilon reaches eps_min after this share of the episodes
+  alphas_constant: [0.01, 0.05, 0.1, 0.5]
+  eps_fixed: [0.05, 0.1, 0.2]
+  episodes: [1000, 10000, 100000, 1000000]
+  stop_tols: [0.01, 0.001, 0.0001]   # stop when max |change in Q| over a window is below this
+  stop_window: 1000
+  stop_max_episodes: 1000000
+  curve_episodes: 1000000            # learning curves run this long
+  curve_every: 5000                  # evaluate the greedy policy every this many episodes
