@@ -78,3 +78,43 @@ q1:
 q3:
   lambdas: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
   mus: [0.5, 1.0, 1.5, 2.0]
+
+# Q4: continuous engagement x = log(1 + monthly hours), near-exact benchmark, tabular Q and double DQN
+q4:
+  quantile_points: 2001          # stored quantile table size (x_1 and pooled x)
+  bins: [25, 50, 100]            # benchmark grid sizes; the middle one is the benchmark
+  benchmark_bins: 50
+  n_eval: 100000                 # fresh customers for the final Monte Carlo evaluation
+  eval_seed: 9001                # common random numbers for every policy
+  tune_eval_seed: 9002           # separate customers for tuning, so the final test set is unseen
+  seeds: 5
+  tabular:                       # same settings as the best Q1 setting
+    n_episodes: 1000000
+    alpha_mode: "1/n"
+    eps_mode: exponential
+    eps0: 1.0
+    eps_min: 0.01
+    decay_frac: 0.5
+  dqn:
+    hidden: 64
+    lr: 0.0001                   # spec start 0.001; 0.0001 after light tuning (results/q4_dqn_tuning.csv)
+    buffer: 100000
+    batch: 256
+    target_sync: 1000            # gradient steps between target network copies
+    eps_start: 1.0
+    eps_end: 0.05
+    eps_frac: 0.3                # epsilon reaches eps_end after this share of training
+    n_envs: 32                   # customers simulated side by side
+    total_steps: 2000000         # customer-months of experience
+    warmup: 5000                 # transitions before the first update
+    updates_per_step: 1          # gradient steps per batch of n_envs transitions
+    huber_delta: 25.0             # wider than any possible error (values lie in [0, 24]); see DECISIONS.md
+  dqn_curve_every: 250000        # learning-curve checkpoints (customer-months)
+  # light tuning, one seed each on the tuning customers; each line overrides q4.dqn
+  dqn_tuning:
+    - {lr: 0.001, huber_delta: 1.0}     # spec settings as first written
+    - {lr: 0.001}
+    - {lr: 0.0003}
+    - {lr: 0.0001}
+    - {lr: 0.0003, batch: 1024}
+    - {lr: 0.0003, target_sync: 250}

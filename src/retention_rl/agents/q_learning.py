@@ -23,6 +23,9 @@ import numba
 import numpy as np
 
 from retention_rl.mdp import MDP
+from retention_rl.models.continuous import nb_next_x as continuous_next_x
+from retention_rl.models.continuous import nb_p_cancel as continuous_p_cancel
+from retention_rl.models.continuous import nb_x1 as continuous_x1
 from retention_rl.sim import cumulative
 
 ALPHA_MODES = {"constant": 0, "1/n": 1}
@@ -103,6 +106,69 @@ def _q_loop(C, R, gamma, s0, terminal, n_episodes, alpha_mode, alpha_c, eps_mode
                 break
             window_max = 0.0
     return Q, N, snaps[:n_snap], episodes_run
+
+
+@numba.njit(cache=True)
+def _q_loop_continuous(tb, bx, bs, ba1, ba, bfx, ea, eb, ec, sigma, x1_p0, x1_q, R, cuts, gamma,
+                       n_episodes, alpha_mode, alpha_c, eps_mode, eps0, eps_min, decay_frac, seed):
+    """Same update and exploration as `_q_loop`, but the customer lives in the continuous simulator
+    (models/continuous.py). The agent only sees the 14-state tabular observation:
+    0 at t = 1, else 1 + 4 * tercile(x_prev) + (since_offer - 1)."""
+    np.random.seed(seed)
+    T, S, A = tb.shape[0], 14, 3
+    Q = np.zeros((T, S, A))
+    N = np.zeros((T, S, A))
+    decay_eps = max(decay_frac * n_episodes, 1.0)
+    rho = (eps_min / eps0) ** (1.0 / decay_eps) if eps0 > 0 else 0.0
+    for ep in range(n_episodes):
+        if eps_mode == 0:
+            eps = eps0
+        elif eps_mode == 1:
+            eps = max(eps_min, eps0 - (eps0 - eps_min) * ep / decay_eps)
+        else:
+            eps = max(eps_min, eps0 * rho ** ep)
+        x, k, s = 0.0, 4, 0
+        for t in range(T):
+            if np.random.random() < eps:
+                a = np.random.randint(A)
+            else:
+                a = 0
+                for b in range(1, A):
+                    if Q[t, s, b] > Q[t, s, a]:
+                        a = b
+            r = R[a]
+            p = continuous_p_cancel(t, x, k, a, tb, bx, bs, ba1, ba, bfx)
+            cancelled = np.random.random() < p
+            done = cancelled or (t == T - 1)
+            if done:
+                target = r
+            else:
+                x = continuous_x1(np.random.random(), x1_p0, x1_q) if t == 0 else continuous_next_x(x, ea, eb, ec, sigma)
+                k = 1 if a > 0 else min(k + 1, 4)
+                lvl = (1 if x > cuts[0] else 0) + (1 if x > cuts[1] else 0)
+                s2 = 1 + 4 * lvl + (k - 1)
+                best = Q[t + 1, s2, 0]
+                for b in range(1, A):
+                    if Q[t + 1, s2, b] > best:
+                        best = Q[t + 1, s2, b]
+                target = r + gamma * best
+            N[t, s, a] += 1.0
+            lr = alpha_c if alpha_mode == 0 else 1.0 / N[t, s, a]
+            Q[t, s, a] += lr * (target - Q[t, s, a])
+            if done:
+                break
+            s = s2
+    return Q, N
+
+
+def q_learning_continuous(model, cfg: QConfig, seed: int) -> QResult:
+    """Tabular Q-learning on terciles of x in the continuous simulator (Q4)."""
+    tb, bx, bs, ba1, ba, bfx, ea, eb, ec, sigma, x1_p0, x1_q, R, cuts = model.nb_args()
+    Q, N = _q_loop_continuous(tb, bx, bs, ba1, ba, bfx, ea, eb, ec, sigma, x1_p0, x1_q, R, cuts,
+                              float(model.gamma), int(cfg.n_episodes), ALPHA_MODES[cfg.alpha_mode],
+                              float(cfg.alpha), EPS_MODES[cfg.eps_mode], float(cfg.eps0), float(cfg.eps_min),
+                              float(cfg.decay_frac), int(seed))
+    return QResult(Q=Q, visits=N, snapshots=np.zeros((0,) + Q.shape), episodes_run=int(cfg.n_episodes))
 
 
 @dataclass

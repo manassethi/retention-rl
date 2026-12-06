@@ -231,3 +231,61 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
 - Q3 needs no simulation or seeds: every number is an exact solve or exact policy evaluation.
   Run time is a few seconds.
 - Free months are never chosen by the optimal policy in any cell (`free_months_optimal` = 0).
+
+## Phase 6: Q4, continuous engagement and double DQN
+
+### Continuous model (`models/continuous.py`, `results/continuous_model.json`, `results/cancel_model_continuous.csv`)
+- x = log(1 + monthly hours). 18% of fit-set month pairs have zero hours in the later month
+  (302,354 pairs with both months known), so a plain line `x' = a + b x + sigma eps` does not fit:
+  simulated from it, only 9% of months are zero and a zero month is followed by another zero only
+  38% of the time (data: 79%).
+- **Choice:** censored (Tobit) fit `x' = max(0, a + b x + c [x = 0] + sigma eps)` by maximum
+  likelihood. This is the spec's equation with two additions forced by the data: the floor at 0,
+  and a term c for a zero month. Fitted a = 0.120, b = 0.917, c = -0.621, sigma = 0.859. Simulated
+  share of zero months 15.6% (data 18.1%), zero after zero 72% (data 79%); tercile transition
+  rows within 0.1 of the data. The plain linear fit is kept in the JSON for reference.
+- x_1: P(x_1 = 0) = 6.5% plus a 2,001-point quantile table of positive x_1 (46,371 fit-set users),
+  drawn by the inverse CDF. This reproduces the data's distribution rather than forcing a shape.
+- Cancellation refit with x_prev in place of the tercile dummies (and free x x_prev in place of
+  free x tercile), same rows as the tercile model (347,254). x_prev coefficient 0.149 (SE 0.007);
+  log-likelihood -59,319 versus -59,333 for the tercile model, with one fewer term.
+- The assumed scenario uses the same rules on the continuous model's own coefficients (partial =
+  0.5 x fitted partial -1.900, free = 2 x partial, free x x_prev = 0, waiting terms 0.3 x fitted).
+
+### Benchmark
+- Grid: bin 0 is exactly zero hours (16.5% of months, so quantile bins would collapse there);
+  the other bins split positive x at its quantiles. Transitions Tauchen-style from each bin's
+  representative point (the bin's middle quantile).
+- V*(s0) = 13.565 (25 bins), 13.556 (50), 13.550 (100): a change of under 0.1%. 50 bins is the
+  benchmark. Its policy run through the continuous simulator on the 100,000 test customers gives
+  13.527 (95% interval 13.486 to 13.568), which contains the exact 13.556.
+- The benchmark is near-exact, not exact, so a learned policy could in principle score slightly
+  above it in the simulator. None did by a margin that the interval separates from zero.
+
+### Agents and evaluation (`experiments/q4_dqn.py`, `results/q4_*.csv`, `figures/q4_*.pdf`)
+- Tabular Q-learning on terciles of x: the best Q1 setting (10^6 episodes, 1/n, exponential decay),
+  run inside the continuous simulator (`q_learning_continuous`, same update rule as Q1).
+- Double DQN as in the spec (2 x 64 ReLU, Adam, replay 100k, batch 256, target copy every 1,000
+  gradient steps, epsilon 1.0 to 0.05 over the first 30%), 2,000,000 customer-months of experience
+  with 32 customers simulated side by side and one gradient step per batch of 32 transitions.
+- **Huber delta changed from 1 to 25.** With delta 1 the network learned values as if customers
+  never cancel and settled on always full price. Check: using the same loop to evaluate the fixed
+  always-full policy, the value at month 1 went to 18.6 against the exact 12.94. The reason: a
+  cancellation gives a target near 1 while the prediction is near 14, and with delta 1 the Huber
+  loss caps the pull of such "outliers", so the fit follows the customers who stay. With delta 25
+  (wider than any possible error, since values lie in [0, 24]) the same check settles near the exact
+  values. The loss is still Huber, but in practice it is the squared error.
+- **Learning rate 1e-4 instead of 1e-3** after light tuning (`results/q4_dqn_tuning.csv`, one seed,
+  scored on separate tuning customers every 250,000 transitions). All settings with delta 25 reach
+  about 13.5 at some checkpoint, but 1e-3 and 3e-4 drop back to 12.2 to 12.9 at later checkpoints.
+  1e-4 stayed at 13.49 to 13.51 from 1,000,000 transitions on in a first trial (seed 1, not saved) and was the
+  most stable; in the saved tuning run it ended at 13.41. Tried: lr {1e-3, 3e-4, 1e-4}, batch 1024,
+  target copy every 250 steps. Nothing else was tuned.
+- Final evaluation: 100,000 test customers (seed 9001) never used in tuning; the same engagement
+  paths and cancellation uniforms for every policy (common random numbers). 5 training seeds.
+- Results (% of the benchmark's exact value): double DQN 98.9 to 99.8 (mean 99.4); tabular on
+  terciles 95.3 to 99.5 (mean 98.0; one seed learned always full price); always full price and the
+  one-month look-ahead 95.3. DQN training takes about 160 s per seed; tabular about 2.4 s.
+- The DQN reaches nearly the same value with a different policy: it discounts almost everyone in
+  months 2 to 7 (4.3 to 5.8 offers per customer, against 3.9 for the benchmark), while the benchmark
+  targets by engagement (`figures/q4_policy_maps.pdf`). The value is flat across these policies.
