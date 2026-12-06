@@ -72,3 +72,9 @@ q1:
   stop_max_episodes: 1000000
   curve_episodes: 1000000            # learning curves run this long
   curve_every: 5000                  # evaluate the greedy policy every this many episodes
+
+# Q3: scale the "waiting for a deal" terms (since_1..3) by lambda; optional grid also scales the
+# offer terms (partial and free, all months) by mu
+q3:
+  lambdas: [0.0, 0.5, 1.0, 1.5, 2.0, 3.0]
+  mus: [0.5, 1.0, 1.5, 2.0]

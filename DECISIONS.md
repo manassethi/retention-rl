@@ -213,3 +213,21 @@ Code: `data/cohort.py`, `data/panel.py`, `data/discount_check.py`. Counts are in
 - Retrained at gamma 0.95, 0.98 and 0.99 with the same 10 seeds. The saved policy
   (`results/q1_best_policy_<scenario>_g<gamma>.npy`) is the seed with the median value, so the Q2
   row shows a typical run rather than the luckiest one.
+
+## Phase 5: Q3 (`experiments/q3_sensitivity.py`, `results/q3_*.csv`, `figures/q3_*.pdf`)
+
+- **What lambda scales.** lambda multiplies the three `since_offer` terms (since_1, since_2, since_3)
+  of the cancellation model, then the MDP is solved again by backward induction. In the main
+  (assumed) scenario the terms are already 0.3 x fitted, so lambda = 1 means 0.3 x fitted
+  (since_1 = 0.512) and lambda = 3 means 0.9 x fitted. The fitted scenario is run too, for reference,
+  where lambda = 1 is the estimate itself (since_1 = 1.707).
+- lambda values {0, 0.5, 1, 1.5, 2, 3} as in the spec. Check: lambda = 1 reproduces the Q2 optimal
+  values (13.511 assumed, 12.900 fitted).
+- **Optional 2-D grid done.** mu multiplies every offer term (partial_t1, partial, free_t1, free,
+  free_x_low, free_x_high) after the scenario overrides; mu in {0.5, 1, 1.5, 2}. 24 cells per scenario.
+- The comparison rule is the one-month look-ahead (spec Section 7). At every lambda and mu in both
+  scenarios it charges full price every month, so its value equals always-full-price (12.900). The gap
+  "optimal minus look-ahead" is therefore also the gain over never discounting.
+- Q3 needs no simulation or seeds: every number is an exact solve or exact policy evaluation.
+  Run time is a few seconds.
+- Free months are never chosen by the optimal policy in any cell (`free_months_optimal` = 0).
